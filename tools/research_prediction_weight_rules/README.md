@@ -11,7 +11,7 @@ FedHASP（基準版16の既定 `fedsda`）の、モデルの混合の重み（Fi
 - `learning-rate-mixture-log-loss-weights`（2026-11-25追加）: 学習率 1・1/2・1/4 の log loss の重みを、上の層の log loss の Fixed Share で混ぜる。
 - `log-loss-weights-log-loss-version-mixture`（2026-11-25追加）: `log-loss-weights` に加え、版の混合（同期の版と手元の版）の重みも log loss・学習率1で更新する。
 
-`--record-prediction-probabilities-for <変種>` を付けた変種の run では、重みの制御への呼出しの列と、予測ごとのモデル別の確率を記録し、失敗の無い掃引の後に `<変種>/prediction_probability_trace.zip` へまとめる（`probability_trace.py`）。`replay.py` が、この記録から別の規則の混合FS の精度を計算し直す。
+`--record-prediction-probabilities-for <変種>` を付けた変種の run では、重みの制御への呼出しの列と、予測ごとのモデル別の確率を記録し、失敗の無い掃引の後に `<変種>/prediction_probability_trace.zip` へまとめる（`probability_trace.py`）。`replay.py` が、この記録から別の規則の混合FS の精度を計算し直す。`simple_selection_baselines.py`（2026-12-14追加）は、同じ記録から、Fixed Share の重みを単純な規則（直近の窓で平均の誤りが最小の1モデル・一様な平均）と比べる（[記録](../../docs/research/fedhasp-fixed-share-versus-window-selection-20261214.md)）。
 
 runごとのトレース（警報の数・共有率を上げた回数）は、run の途中は `<変種>/weight_rule_trace/<run>.json` に書き、失敗の無い掃引の後に `<変種>/weight_rule_trace.json` の1つへまとめる（`traces.py`。まとめる前の結果には `python -m tools.research_prediction_weight_rules.traces <OUT>` で適用できる）。
 
