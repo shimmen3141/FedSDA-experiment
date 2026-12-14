@@ -102,9 +102,25 @@ def excess(chosen, p, good, near):
     return out
 
 
+def make_sequence(rng, runs, cfg):
+    """`parts` があれば、部分ごとに作って時間の方向につなぐ（2つの状況が混ざる系列）。"""
+    if "parts" not in cfg:
+        return make_probabilities(rng, runs, **cfg)
+    ps, goods, nears = [], [], []
+    for part in cfg["parts"]:
+        p, good, near = make_probabilities(rng, runs, **part)
+        if goods and good[0] != goods[-1][-1]:
+            near = near.copy()
+            near[:50] = True
+        ps.append(p)
+        goods.append(good)
+        nears.append(near)
+    return np.concatenate(ps, axis=1), np.concatenate(goods), np.concatenate(nears)
+
+
 def evaluate(cfg, runs, seed):
     rng = np.random.default_rng(seed)
-    p, good, near = make_probabilities(rng, runs, **cfg)
+    p, good, near = make_sequence(rng, runs, cfg)
     res = {"windows": {}, "fixed_share": {}}
     for W in WINDOWS:
         res["windows"][W] = excess(window_choice(p, W), p, good, near)
@@ -117,6 +133,9 @@ def evaluate(cfg, runs, seed):
     other_p = p[mask].reshape(p.shape[0], p.shape[1], p.shape[2] - 1)
     res["error_gap"] = float((best[..., None] - other_p).mean())
     res["log_gap"] = float((np.log(best[..., None]) - np.log(other_p)).mean())
+    # 損失の差（悪いモデル − 良いモデル）の標準偏差（窓の規則の選び間違いの起きやすさを決める）
+    res["error_gap_sd"] = float((best[..., None] - other_p).std())
+    res["M"] = p.shape[2]
     return res
 
 
@@ -136,6 +155,10 @@ CONFIGS = {
     "E3 shared difficulty (rho=0.8)": dict(n=5000, S=10, M=2, kind="logit", rho=0.8),
     "E3 improving (M=6, 200)": dict(n=5000, S=10, M=6, kind="logit", improve=200.0),
     "E3 all four": dict(n=5000, S=10, M=6, kind="logit", kappa=4.0, rho=0.8, improve=200.0),
+    # T2: 2つの状況が混ざる系列。前半は変化が多く損失の差のばらつきが小さい（短い窓が良い）、
+    # 後半は差が小さく長く安定（長い窓が良い）
+    "T2 mixed (S=25 rho=0.8 | S=2 g=0.05)": dict(parts=[dict(n=2500, S=25, M=2, kind="logit", rho=0.8),
+                                                        dict(n=2500, S=2, M=2, kind="uniform", g=0.05)]),
 }
 
 
@@ -160,6 +183,20 @@ def report(results, runs):
                 total(fd, metric), fd[metric + "_near"], fd[metric + "_stable"],
                 total(fr, metric), fb[0], round(1 / fb[1]), fr[metric + "_near"], fr[metric + "_stable"], win))
         lines.append("")
+    lines += ["## 理論の目安との照合（正解率）", "",
+              "Fixed Share（既定）の変化の後の遅れの目安 ln(M/α')/(η·対数損失の差)、窓の規則の最良の幅の半分（窓の遅れの目安）、"
+              "損失の差のばらつき（標準偏差/平均。小さいほど短い窓で選び間違えにくい）と、正解率での勝ち負け。", "",
+              "| 条件 | 対数損失の差 | FS 既定の遅れの目安 | 窓の最良の W/2 | 誤りの差の標準偏差/平均 | 既定の FS と最良の窓で少ない方 | 直後の間違い 窓 / FS 既定 |",
+              "|---|---|---|---|---|---|---|"]
+    for name_, r in results.items():
+        wb = min(r["windows"], key=lambda W: total(r["windows"][W], "acc"))
+        fd = r["fixed_share"][DEFAULT]
+        delay = math.log(r["M"] / DEFAULT[1]) / (DEFAULT[0] * r["log_gap"])
+        win = "窓" if total(r["windows"][wb], "acc") < total(fd, "acc") else "Fixed Share"
+        lines.append("| %s | %.3f | %.1f | %.1f | %.2f | %s | %.1f / %.1f |" % (
+            name_, r["log_gap"], delay, wb / 2, r["error_gap_sd"] / r["error_gap"], win,
+            r["windows"][wb]["acc_near"], fd["acc_near"]))
+    lines.append("")
     for metric, name in (("acc", "余分な間違いの数"), ("err", "余分な期待の誤り")):
         lines += ["## 窓の幅ごとの%s（Fixed Share 既定・最良と並べる）" % name, "",
                   "| 条件 | " + " | ".join("W=%d" % W for W in WINDOWS) + " | FS 既定 | FS 最良 |",
