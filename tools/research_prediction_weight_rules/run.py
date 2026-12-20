@@ -82,7 +82,9 @@ from tools.research_simplified_fedhasp.run import make_patched_build as make_sim
 PRODUCT_BASE = "product-fedsda"
 # 簡素版の研究ツール（tools/research_simplified_fedhasp）の変種のうち、柔らかい予測（Fixed-Shareのモデルの混合と版の
 # 混合）を持つ最小形。担当教授の指摘を受けて単純な構成で実験し直す方針（2026-11-25ユーザー確認）に合わせる。
-BASES = (PRODUCT_BASE, "minimal-soft-prediction")
+# `minimal-local-model-mixture`（2026-12-21追加）は、版の混合をせず局所の版だけを Fixed-Share で混ぜる最小形。理論の文書の
+# 主張4で、局所の状態だけの予測を基本形（log loss・学習率1）の重みで得るために使う。学習は `minimal-soft-prediction` と同じ。
+BASES = (PRODUCT_BASE, "minimal-soft-prediction", "minimal-local-model-mixture")
 _original_build = experiment_sweep_plan.build_experiment_run_settings
 
 VARIANTS = (
@@ -493,7 +495,7 @@ def main(command_arguments=None):
         "--base",
         choices=BASES,
         default=PRODUCT_BASE,
-        help="重みの規則を差し替える基点の構成。既定は製品の fedsda、minimal-soft-prediction は簡素版の研究ツールの最小形",
+        help="重みの規則を差し替える基点の構成。既定は製品の fedsda、minimal-* は簡素版の研究ツールの最小形（局所の版だけを混ぜるものを含む）",
     )
     parser.add_argument(
         "--record-prediction-probabilities-for",

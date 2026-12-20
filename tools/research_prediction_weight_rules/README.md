@@ -72,6 +72,33 @@ python -u -m tools.research_prediction_weight_rules.run --output "$OUT" --base m
   --intervals 50 500 --seeds 0 1 2 3 4 5 6 7 8 9 --workers 120 2>&1 | tee "$OUT/run-learning-rate-variants.log"
 ```
 
+論文の既定の構造（製品の `fedsda`）で、学習率0.5・0.25と学習率の混合を確かめる（2026-12-21追加。理論の文書の「比較」の構造で、改善が保たれるかを見る）。2026-11-25の既定の構造の出力先へ足し、同じ出力先の `product-default` と対にする（学習が同じことは `analyze.py` が対の run で確かめる。コードの版が2026-11-25と違うので、不一致があれば `product-default` も流し直す）:
+
+```bash
+git pull --ff-only origin research/single-client
+source .venv/bin/activate
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+OUT=results/fedhasp-prediction-weight-rules/20261125_094022_all-datasets-intervals50-500-seeds0-9
+python -u -m tools.research_prediction_weight_rules.run --output "$OUT" \
+  --variants tempered-log-loss-weights-0.5 tempered-log-loss-weights-0.25 learning-rate-mixture-log-loss-weights \
+  --datasets sea2 sea4 sine2 circle2 mnist2 mnist4 fmnist2 fmnist4 rotmnist2 rotmnist4 \
+  --intervals 50 500 --seeds 0 1 2 3 4 5 6 7 8 9 --workers 64 2>&1 | tee "$OUT/run-default-structure-learning-rate-variants.log"
+```
+
+最小形で局所の版だけを混ぜる構成（`--base minimal-local-model-mixture`）を、既定・基本形（log loss・学習率1）・学習率の混合の重みで流す（2026-12-21追加。理論の文書の主張4で、局所の状態だけの予測を、2つの状態を混ぜた予測・同期の時点だけの予測と比べる。学習は `minimal-soft-prediction` と同じなので、2026-11-25の最小形の出力先の run と対にできる）:
+
+```bash
+git pull --ff-only origin research/single-client
+source .venv/bin/activate
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+OUT=results/fedhasp-prediction-weight-rules/$(date +%Y%m%d_%H%M%S)_minimal-local-model-mixture-intervals50-500-seeds0-9
+mkdir -p "$OUT"
+python -u -m tools.research_prediction_weight_rules.run --output "$OUT" --base minimal-local-model-mixture \
+  --variants product-default log-loss-weights learning-rate-mixture-log-loss-weights \
+  --datasets sea2 sea4 sine2 circle2 mnist2 mnist4 fmnist2 fmnist4 rotmnist2 rotmnist4 \
+  --intervals 50 500 --seeds 0 1 2 3 4 5 6 7 8 9 --workers 64 2>&1 | tee "$OUT/run.log"
+```
+
 データの環境変数（MNIST・Fashion-MNIST）は、これまでの uranium の実行と同じものを使う。中断したら、同じコマンドを流し直せば残りを流す（`$(date …)` で出力先を作るコマンドは、`OUT=` の行を前のパスに書き換え、`mkdir` の行は飛ばす）（済んだrunは製品の掃引のコマンドが飛ばす）。
 
 ## 分析（手元、再実験なし）
