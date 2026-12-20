@@ -239,7 +239,7 @@ def main(command_arguments=None):
     lines = [f"# 再配分を Variable Share に替えた重み（記録した変種 {arguments.recorded_variant}、T={tlabel}、学習率 {learning_rate:g}、再実験なし）", "",
              f"- 入力: `{root}`。run {len(results)}、条件 {len(by_condition)}。正解率は同期の版のモデル別の確率から作った予測（版の混合を含まない）。",
              "  区分ごとに、条件の中で run の標本を足して正解率を出し、条件の等重みで平均する。差は pp。",
-             f"- 確かめたこと: `fixed`（製品と同じ再配分）で計算し直した混ぜた予測と実際の run（"
+             "- 確かめたこと: `fixed`（製品と同じ再配分）で計算し直した混ぜた予測と実際の run（"
              + (arguments.recorded_variant if arguments.check_variant is None else arguments.check_variant)
              + "）の正誤が違う標本: "
              + (f"{sum(mismatches)}（run {len(mismatches)}）。" if mismatches else "T を差し替えたので確かめていない。"),
