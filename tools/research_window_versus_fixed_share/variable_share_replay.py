@@ -201,6 +201,8 @@ def main(command_arguments=None):
     check_archive, check_tables = (None, None) if arguments.check_variant is None else _read_tables(root / arguments.check_variant)
     jobs = []
     for run_identifier, payload in iterate_probability_traces(root / arguments.recorded_variant):
+        if check_tables is not None and run_identifier not in check_tables:
+            raise SystemExit(f"照合する変種 {arguments.check_variant} に run {run_identifier} がありません。")
         check_source = None if check_archive is None else (check_archive, check_tables[run_identifier])
         jobs.append((run_identifier, payload, arguments.modes, arguments.time_scale, learning_rate, archive, tables[run_identifier], check_source))
         if arguments.limit is not None and len(jobs) >= arguments.limit:
@@ -242,7 +244,12 @@ def main(command_arguments=None):
              "- 確かめたこと: `fixed`（製品と同じ再配分）で計算し直した混ぜた予測と実際の run（"
              + (arguments.recorded_variant if arguments.check_variant is None else arguments.check_variant)
              + "）の正誤が違う標本: "
-             + (f"{sum(mismatches)}（run {len(mismatches)}）。" if mismatches else "T を差し替えたので確かめていない。"),
+             + (
+                 f"{sum(mismatches)}（run {len(mismatches)}）。"
+                 if mismatches
+                 else ("T を差し替えたので確かめていない。" if arguments.time_scale is not None
+                       else "--modes に fixed が無いので確かめていない。")
+             ),
              "- 学習・割り当て・通信は記録した run のまま。MAC と経過時間は測っていない（重みの計算の追加は、モデルごとに冪1回）。", "",
              "| 区分 | " + " | ".join(columns) + " |", "|---|" + "---|" * len(columns)]
     for mode in arguments.modes:
