@@ -14,8 +14,13 @@
 α'=1/T は記録の設定、または `--time-scale` で差し替える。重みのリセット・集約の後の計算し直しは製品の制御のまま。
 
 使い方: `python -m tools.research_window_versus_fixed_share.variable_share_replay <結果の根> --recorded-variant tempered-log-loss-weights-0.5
-[--modes fixed variable] [--time-scale 120] [--workers 12]`
-出力: `<結果の根>/analysis_variable_share_<変種>_T<T>.md`
+[--modes fixed variable] [--time-scale 120] [--learning-rate 1.0 --check-variant log-loss-weights] [--workers 12]`
+出力: `<結果の根>/analysis_variable_share_<変種>_T<T>.md`（学習率を差し替えたら `_lr<学習率>` を足す）
+
+学習率の差し替え（2026-12-21追加）: `--learning-rate` で重みの更新の学習率を記録した変種と別の値にする。重みの規則は学習に
+影響しない（変種どうしで学習・割り当てが同じことを `analysis_prediction_weight_rules.md` で確かめている）ので、記録したモデル別の
+確率はそのまま使える。`--check-variant` に、その学習率で実際に流した変種（例: 学習率1なら `log-loss-weights`）を与えると、
+`fixed` で計算し直した混ぜた予測を、その変種の run の正誤（同期の時点のモデルだけを同じ重みで混ぜた予測）と全標本で照合する。
 """
 
 import argparse
@@ -144,8 +149,9 @@ def _predictions(events, settings, mode, learning_rate):
 
 
 def _run(arguments):
-    run_identifier, payload, modes, time_scale, learning_rate, archive, table_name = arguments
+    run_identifier, payload, modes, time_scale, learning_rate, archive, table_name, check_source = arguments
     table = _load_table(archive, table_name)
+    reference = table if check_source is None else _load_table(*check_source)
     shape = table[_FIXED_SHARE_CORRECT].shape
     settings = payload["settings"] if time_scale is None else dataclasses.replace(payload["settings"], **{_FIELD: time_scale})
     period = _period_index(table)
@@ -162,7 +168,7 @@ def _run(arguments):
                 mx[client_id, sample_index] = ok_max
                 covered[client_id, sample_index] = True
         if mode == "fixed" and time_scale is None:
-            mismatch = int(np.sum((table[_FIXED_SHARE_CORRECT].astype(bool) != mix) & covered))
+            mismatch = int(np.sum((reference[_FIXED_SHARE_CORRECT].astype(bool) != mix) & covered))
         for name, values in (("mix", mix), ("max", mx)):
             masks = {"全体": covered}
             for i, p in enumerate(PERIOD_NAMES):
@@ -183,13 +189,20 @@ def main(command_arguments=None):
     parser.add_argument("--time-scale", type=int, default=None)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--learning-rate", type=float, default=None)
+    parser.add_argument("--check-variant", default=None)
     arguments = parser.parse_args(command_arguments)
     root = arguments.root.resolve()
-    learning_rate = TEMPERED_LOG_LOSS_LEARNING_RATES.get(arguments.recorded_variant, 1.0)
+    recorded_learning_rate = TEMPERED_LOG_LOSS_LEARNING_RATES.get(arguments.recorded_variant, 1.0)
+    learning_rate = recorded_learning_rate if arguments.learning_rate is None else arguments.learning_rate
+    if learning_rate != recorded_learning_rate and arguments.check_variant is None:
+        raise SystemExit("学習率を差し替えるときは、照合する変種を --check-variant で与えてください。")
     archive, tables = _read_tables(root / arguments.recorded_variant)
+    check_archive, check_tables = (None, None) if arguments.check_variant is None else _read_tables(root / arguments.check_variant)
     jobs = []
     for run_identifier, payload in iterate_probability_traces(root / arguments.recorded_variant):
-        jobs.append((run_identifier, payload, arguments.modes, arguments.time_scale, learning_rate, archive, tables[run_identifier]))
+        check_source = None if check_archive is None else (check_archive, check_tables[run_identifier])
+        jobs.append((run_identifier, payload, arguments.modes, arguments.time_scale, learning_rate, archive, tables[run_identifier], check_source))
         if arguments.limit is not None and len(jobs) >= arguments.limit:
             break
     if arguments.workers > 1:
@@ -223,10 +236,12 @@ def main(command_arguments=None):
     mismatches = [m for _, _, m in results if m is not None]
     columns = ["全体", *PERIOD_NAMES] + [f"訪問:{v}" for v in VISITS] + [f"訪問:{v}/0-50" for v in VISITS[1:]]
     tlabel = "記録の値" if arguments.time_scale is None else str(arguments.time_scale)
-    lines = [f"# 再配分を Variable Share に替えた重み（記録した変種 {arguments.recorded_variant}、T={tlabel}、再実験なし）", "",
+    lines = [f"# 再配分を Variable Share に替えた重み（記録した変種 {arguments.recorded_variant}、T={tlabel}、学習率 {learning_rate:g}、再実験なし）", "",
              f"- 入力: `{root}`。run {len(results)}、条件 {len(by_condition)}。正解率は同期の版のモデル別の確率から作った予測（版の混合を含まない）。",
              "  区分ごとに、条件の中で run の標本を足して正解率を出し、条件の等重みで平均する。差は pp。",
-             f"- 確かめたこと: `fixed`（製品と同じ再配分）で計算し直した混ぜた予測と実際の run の正誤が違う標本: "
+             f"- 確かめたこと: `fixed`（製品と同じ再配分）で計算し直した混ぜた予測と実際の run（"
+             + (arguments.recorded_variant if arguments.check_variant is None else arguments.check_variant)
+             + "）の正誤が違う標本: "
              + (f"{sum(mismatches)}（run {len(mismatches)}）。" if mismatches else "T を差し替えたので確かめていない。"),
              "- 学習・割り当て・通信は記録した run のまま。MAC と経過時間は測っていない（重みの計算の追加は、モデルごとに冪1回）。", "",
              "| 区分 | " + " | ".join(columns) + " |", "|---|" + "---|" * len(columns)]
@@ -237,7 +252,9 @@ def main(command_arguments=None):
         lines.append("| 差（variable − fixed、混ぜた予測） | "
                      + " | ".join(f"{acc(('variable', 'mix', c)) - acc(('fixed', 'mix', c)):+.3f}" for c in columns) + " |")
         lines.append("| Variable が上／下の条件の数（混ぜた予測） | " + " | ".join(wins(c) for c in columns) + " |")
-    suffix = "" if arguments.limit is None else f"_limit{arguments.limit}"
+    suffix = ("" if learning_rate == recorded_learning_rate else f"_lr{learning_rate:g}") + (
+        "" if arguments.limit is None else f"_limit{arguments.limit}"
+    )
     path = root / f"analysis_variable_share_{arguments.recorded_variant}_T{tlabel if arguments.time_scale else 'recorded'}{suffix}.md"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(path)
