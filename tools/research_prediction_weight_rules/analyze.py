@@ -19,6 +19,7 @@ import re
 import statistics
 import zipfile
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -55,6 +56,20 @@ def _read_summary(directory):
         return {row["run_identifier"]: row for row in csv.DictReader(stream)}
 
 
+# 分析で使う列だけを読む（全列を読むと、変種の数だけ時間とメモリが増える）。
+_TABLE_COLUMNS = (
+    "sample_prediction.combined_prediction_is_correct",
+    "sample_prediction.observed_concept_id",
+    "concept_change.client_id",
+    "concept_change.first_new_concept_sample_index",
+)
+
+
+def _select_columns(source):
+    with np.load(source) as table:
+        return {name: table[name] for name in _TABLE_COLUMNS}
+
+
 def _read_tables(directory):
     archive = directory / "fedsda" / "runs.zip"
     tables = {}
@@ -62,10 +77,10 @@ def _read_tables(directory):
         with zipfile.ZipFile(archive) as packed:
             for name in packed.namelist():
                 if name.endswith(".npz"):
-                    tables[Path(name).stem] = dict(np.load(io.BytesIO(packed.read(name))))
+                    tables[Path(name).stem] = _select_columns(io.BytesIO(packed.read(name)))
     else:
         for path in (directory / "fedsda" / "runs").glob("*.npz"):
-            tables[path.stem] = dict(np.load(path))
+            tables[path.stem] = _select_columns(path)
     return tables
 
 
@@ -109,7 +124,8 @@ def analyze(output, window):
     if BASELINE not in variants:
         raise ValueError(f"{BASELINE} の結果がありません: {output}")
     summaries = {variant: _read_summary(output / variant) for variant in variants}
-    tables = {variant: _read_tables(output / variant) for variant in variants}
+    with ProcessPoolExecutor(min(8, len(variants))) as pool:
+        tables = dict(zip(variants, pool.map(_read_tables, [output / variant for variant in variants]), strict=True))
     traces = {variant: read_traces(output / variant) for variant in variants}
     baseline_summary = summaries[BASELINE]
     lines = [
