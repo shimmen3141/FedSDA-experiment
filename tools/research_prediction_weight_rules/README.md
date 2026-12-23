@@ -115,3 +115,9 @@ python -m tools.research_prediction_weight_rules.replay <OUT> --recorded-variant
 ```
 
 `<OUT>/analysis_prediction_weight_rules.md` に、学習が同じことの確認、精度の差（全体・変化の後100標本・それ以外・概念別・概念の変化からの経過の期間別）、run の対ごとの正負の数、通信量・MAC（既定と同じことの確認つき）、変種ごとの掃引の開始〜終了の時刻、共有率を上げた回数と警報の数を書く。run ごとの経過時間は記録に残らない（掃引の表示の秒は掃引の開始からの累積）。
+
+最小形の2つの状態を混ぜた予測・ローカルモデルだけ・配布時のモデルだけの比較（主張4、2026-12-23追加）:
+
+```bash
+python -m tools.research_prediction_weight_rules.local_model_mixture_comparison <minimal-soft-prediction の根> <minimal-local-model-mixture の根>
+```
